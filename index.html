@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>SPIS – demo prototyp (fiktivní data)</title>
+<style>
+body{margin:0}
+.app{min-height:100vh;background:#f3f5f8;color:#17202e;font:14px/1.45 system-ui,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+.app *{box-sizing:border-box}
+.top{background:#12365c;color:#fff;padding:10px 20px;display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.search{flex:1;min-width:240px;position:relative}
+input{width:100%;height:40px;border:1px solid #8795a8;border-radius:6px;padding:0 12px;font:inherit}
+.drop{position:absolute;top:44px;left:0;right:0;background:#fff;border:1px solid #8795a8;border-radius:6px;z-index:5;padding:4px}
+button{font:inherit;min-height:36px;padding:6px 12px;border:1px solid #8795a8;border-radius:6px;background:#fff;color:#17202e;cursor:pointer;text-align:left}
+button[aria-pressed="true"]{background:#12365c;border-color:#12365c;color:#fff;font-weight:600}
+button:focus-visible,input:focus-visible{outline:3px solid #d98200;outline-offset:1px}
+.drop button{width:100%;border:0}
+.ctx{padding:8px 20px;background:#e3eaf3;border-bottom:1px solid #c5d0de}
+.body{display:flex;flex-wrap:wrap;gap:16px;padding:16px 20px;align-items:flex-start}
+nav{flex:0 0 220px;display:flex;flex-direction:column;gap:6px}
+main{flex:1;min-width:300px;display:flex;flex-direction:column;gap:14px}
+h1{margin:0;font-size:22px}h2{margin:0 0 8px;font-size:16px}
+.card{background:#fff;border:1px solid #d3dbe6;border-radius:8px;padding:16px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
+.big{font-size:22px;font-weight:700}
+.muted{color:#4a586b}
+.tag{display:inline-block;padding:2px 8px;border-radius:4px;border:1px solid;font-weight:600;font-size:13px;white-space:nowrap}
+.bad{color:#8f1d12;background:#fdecea}.warn{color:#6e4300;background:#fff2d6}.ok{color:#14572c;background:#e6f4ea}.info{color:#12468a;background:#e8f0fc}
+.scroll{overflow-x:auto}
+.tr{display:grid;grid-template-columns:130px minmax(200px,1fr) 110px 130px 140px;gap:10px;align-items:center;padding:6px 0;border-bottom:1px solid #e2e7ee;min-width:750px}
+.num{text-align:right}
+.split{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<template id="tpl">
+<div class="app" tabindex="0" onKeyDown="{{onKey}}">
+<header class="top">
+<strong>SPIS · DEMO</strong>
+<div class="search">
+<input id="hledat" aria-label="Hledat subjekt" placeholder="Hledat: DIČ, rodné číslo, název, spisová značka  ( / )" value="{{q}}" onChange="{{onSearch}}">
+<sc-if value="{{q}}"><div class="drop">
+<sc-for list="{{hits}}" as="h"><button onClick="{{h.pick}}">{{h.label}}</button></sc-for>
+<sc-if value="{{noHits}}"><div style="padding:8px;color:#17202e">Nic nenalezeno</div></sc-if>
+</div></sc-if>
+</div>
+<button onClick="{{toggleHelp}}">Zkratky ( ? )</button>
+</header>
+<div class="ctx"><strong>Aktivní kontext:</strong> {{s.name}} · DIČ {{s.dic}} · {{s.sz}} · agenda {{agName}} — fiktivní data</div>
+<div class="body">
+<nav aria-label="Agendy">
+<sc-for list="{{agendas}}" as="a"><button aria-pressed="{{a.on}}" onClick="{{a.go}}">{{a.label}}</button></sc-for>
+</nav>
+<main>
+<sc-if value="{{help}}"><div class="card"><h2>Klávesové zkratky</h2><div>/ hledání · Enter vybrat první výsledek · Alt+1 až Alt+9 agenda · S souhrn · P položky · Esc zavřít · ? nápověda</div></div></sc-if>
+<section class="card">
+<h1>{{s.name}}</h1>
+<div class="muted">{{s.type}} · DIČ {{s.dic}} · RČ/IČO {{s.id}} · {{s.addr}} · správce: {{s.owner}}</div>
+</section>
+<sc-if value="{{isModule}}"><section class="card"><h2>{{agName}}</h2><p>Zástupný modul. Novou funkci přidáte jedním záznamem v seznamu AGENDY a řádky v seznamu DATA.</p></section></sc-if>
+<sc-if value="{{isWork}}">
+<div class="row">
+<button aria-pressed="{{isSum}}" onClick="{{toSum}}">Souhrn</button>
+<button aria-pressed="{{isItems}}" onClick="{{toItems}}">Položky</button>
+</div>
+<sc-if value="{{isSum}}">
+<div class="grid">
+<sc-for list="{{kpis}}" as="k"><div class="card"><div class="muted">{{k.label}}</div><div class="big">{{k.value}}</div><span class="tag {{k.cls}}">{{k.tag}}</span></div></sc-for>
+</div>
+<section class="card"><h2>Nejbližší termíny</h2>
+<sc-for list="{{next}}" as="r"><div class="row" style="padding:6px 0;border-bottom:1px solid #e2e7ee"><strong>{{r.date}}</strong><span style="flex:1">{{r.text}}</span><span class="tag {{r.cls}}">{{r.status}}</span></div></sc-for>
+</section>
+</sc-if>
+<sc-if value="{{isItems}}">
+<div class="split">
+<section class="card" style="flex:3;min-width:300px">
+<div class="row">
+<sc-for list="{{filters}}" as="f"><button aria-pressed="{{f.on}}" onClick="{{f.go}}">{{f.label}}</button></sc-for>
+<input aria-label="Filtrovat položky" placeholder="Filtrovat text…" style="max-width:220px" value="{{ft}}" onChange="{{onFilter}}">
+</div>
+<div class="scroll" role="table">
+<div class="tr" role="row">
+<sc-for list="{{heads}}" as="c"><button onClick="{{c.sort}}">{{c.label}}</button></sc-for>
+</div>
+<sc-for list="{{rows}}" as="r"><div class="tr" role="row">
+<button aria-pressed="{{r.on}}" onClick="{{r.open}}">{{r.no}}</button><span>{{r.text}}</span><span>{{r.date}}</span><span class="num">{{r.amount}}</span><span><span class="tag {{r.cls}}">{{r.status}}</span></span>
+</div></sc-for>
+</div>
+<sc-if value="{{empty}}"><p>Žádné položky neodpovídají výběru.</p></sc-if>
+<p class="muted">Zobrazeno {{count}} · součet částek <strong>{{total}}</strong></p>
+</section>
+<sc-if value="{{d}}"><aside class="card" style="flex:1;min-width:240px">
+<h2>Detail {{d.no}}</h2>
+<p>{{d.text}}</p>
+<p>Agenda: {{d.agenda}}<br>Termín: {{d.date}}<br>Částka: {{d.amount}}</p>
+<p><span class="tag {{d.cls}}">{{d.status}}</span></p>
+<button onClick="{{close}}">Zavřít (Esc)</button>
+</aside></sc-if>
+</div>
+</sc-if>
+</sc-if>
+</main>
+</div>
+</div>
+</template>
+<script>
+class DCLogic{constructor(){this.props={}}setState(o){Object.assign(this.state,o);paint()}}
+
+class Component extends DCLogic {
+state = { s: 0, ag: 'prehled', tab: 'sum', q: '', ft: '', st: 'Vše', key: 'date', dir: 1, sel: null, help: false };
+renderVals() {
+const S = [
+{ name: 'Vzorová stavební s.r.o.', type: 'Právnická osoba', dic: 'CZ99900011', id: '99900011', sz: 'SZ DEMO-101/26', addr: 'Ukázková 1, Fiktivov', owner: 'referent A' },
+{ name: 'Jan Příkladný', type: 'Fyzická osoba', dic: 'CZ0000000001', id: '000000/0001', sz: 'SZ DEMO-202/26', addr: 'Testovací 2, Fiktivov', owner: 'referent B' },
+{ name: 'Modelové služby a.s.', type: 'Právnická osoba', dic: 'CZ99900033', id: '99900033', sz: 'SZ DEMO-303/26', addr: 'Zkušební 3, Vzorov', owner: 'referent C' }];
+const AGENDY = [['prehled','Přehled subjektu'],['ucty','Daňové účty a platby'],['podani','Podání a vyměření'],['kontrola','Kontrola a spisy'],['vymahani','Vymáhání a exekuce'],['pokladna','Pokladna / oběh dokladů'],['registrace','Registrace (modul)'],['majetek','Majetkové daně (modul)'],['dalsi','+ Další funkce']];
+// DATA: subjekt, agenda, číslo, popis, termín, částka, stav
+const DATA = [
+[0,'ucty','PL-1001','DPH za 10/2026 – neuhrazeno','2026-11-25',184500,'Nedoplatek'],
+[0,'ucty','PL-1002','Daň z příjmů PO – záloha','2026-12-15',60000,'Lhůta běží'],
+[0,'ucty','PL-1003','Silniční daň – přeplatek','2026-10-02',7200,'Přeplatek'],
+[0,'ucty','PL-1004','DPH za 09/2026','2026-10-26',142300,'Uhrazeno'],
+[0,'podani','PO-2001','Přiznání k DPH za 11/2026','2026-12-28',0,'Lhůta běží'],
+[0,'podani','PO-2002','Kontrolní hlášení 10/2026','2026-11-25',0,'Zpracováno'],
+[0,'kontrola','KO-3001','Postup k odstranění pochybností','2026-12-18',96000,'Probíhá'],
+[0,'vymahani','VY-4001','Exekuční příkaz – přikázání pohledávky','2026-12-21',184500,'Nařízeno'],
+[0,'pokladna','PD-5001','Příjmový doklad – správní poplatek','2026-12-03',1000,'Zpracováno'],
+[1,'ucty','PL-1101','Daň z nemovitých věcí','2026-11-30',3480,'Nedoplatek'],
+[1,'podani','PO-2101','Přiznání DPFO 2025','2026-04-01',12650,'Zpracováno'],
+[1,'pokladna','PD-5101','Hotovostní platba daně','2026-12-08',1500,'Uhrazeno'],
+[2,'ucty','PL-1201','DPH – nadměrný odpočet','2026-11-28',45800,'Přeplatek'],
+[2,'podani','PO-2201','Dodatečné přiznání DPPO','2026-12-14',0,'Lhůta běží'],
+[2,'kontrola','KO-3201','Daňová kontrola DPPO 2024','2027-01-15',0,'Probíhá']];
+const CLS = { Nedoplatek:['bad','▲'], 'Nařízeno':['bad','▲'], 'Lhůta běží':['warn','◷'], 'Probíhá':['warn','◷'], 'Přeplatek':['info','○'], Uhrazeno:['ok','✓'], 'Zpracováno':['ok','✓'] };
+const st = this.state, set = o => this.setState(o);
+const kc = n => n.toLocaleString('cs-CZ') + ' Kč';
+const den = d => d.split('-').reverse().join('. ');
+const agName = AGENDY.find(a => a[0] === st.ag)[1];
+const all = DATA.filter(r => r[0] === st.s).map(r => ({ ag: r[1], agenda: AGENDY.find(a => a[0] === r[1])[1], no: r[2], text: r[3], iso: r[4], date: den(r[4]), n: r[5], amount: kc(r[5]), raw: r[6], status: CLS[r[6]][1] + ' ' + r[6], cls: CLS[r[6]][0], on: st.sel === r[2], open: () => set({ sel: r[2] }) }));
+const mine = all.filter(r => st.ag === 'prehled' || r.ag === st.ag);
+const states = ['Vše', ...new Set(mine.map(r => r.raw))];
+const val = r => ({ no: r.no, text: r.text, date: r.iso, amount: r.n, status: r.raw })[st.key];
+const rows = mine.filter(r => (st.st === 'Vše' || r.raw === st.st) && (r.no + ' ' + r.text).toLowerCase().includes(st.ft.toLowerCase()))
+.sort((a, b) => (val(a) > val(b) ? 1 : val(a) < val(b) ? -1 : 0) * st.dir);
+const sum = x => all.filter(r => r.raw === x).reduce((a, r) => a + r.n, 0);
+const cnt = (...x) => all.filter(r => x.includes(r.raw)).length;
+const kpi = (label, v, value, cls, yes) => ({ label, value, cls: v ? cls : 'ok', tag: v ? yes : '✓ Bez záznamu' });
+const pick = i => set({ s: i, q: '', sel: null, st: 'Vše', ft: '' });
+const found = S.map((x, i) => ({ x, i })).filter(o => [o.x.name, o.x.dic, o.x.id, o.x.sz].join(' ').toLowerCase().includes(st.q.toLowerCase()));
+const go = k => set({ ag: k, tab: k === 'prehled' ? 'sum' : 'items', sel: null, st: 'Vše', ft: '' });
+const isModule = ['registrace','majetek','dalsi'].includes(st.ag);
+return {
+q: st.q, ft: st.ft, help: st.help, s: S[st.s], agName, isModule, isWork: !isModule,
+isSum: st.tab === 'sum', isItems: st.tab === 'items',
+toSum: () => set({ tab: 'sum' }), toItems: () => set({ tab: 'items' }),
+toggleHelp: () => set({ help: !st.help }), close: () => set({ sel: null }),
+onSearch: e => set({ q: e.target.value }), onFilter: e => set({ ft: e.target.value }),
+hits: found.map(o => ({ label: o.x.name + ' · ' + o.x.dic + ' · ' + o.x.sz, pick: () => pick(o.i) })), noHits: !found.length,
+agendas: AGENDY.map(a => ({ label: a[1], on: st.ag === a[0], go: () => go(a[0]) })),
+kpis: [
+kpi('Nedoplatky', sum('Nedoplatek'), kc(sum('Nedoplatek')), 'bad', '▲ K řešení'),
+kpi('Přeplatky', sum('Přeplatek'), kc(sum('Přeplatek')), 'info', '○ K vypořádání'),
+kpi('Otevřené lhůty', cnt('Lhůta běží'), cnt('Lhůta běží'), 'warn', '◷ Sledovat'),
+kpi('Řízení', cnt('Probíhá','Nařízeno'), cnt('Probíhá','Nařízeno'), 'warn', '◷ Otevřeno')],
+next: all.filter(r => r.cls === 'warn' || r.cls === 'bad').sort((a, b) => a.iso.localeCompare(b.iso)),
+filters: states.map(x => ({ label: x, on: st.st === x, go: () => set({ st: x }) })),
+heads: [['no','Číslo'],['text','Popis'],['date','Termín'],['amount','Částka'],['status','Stav']].map(c => ({ label: c[1] + (st.key === c[0] ? (st.dir > 0 ? ' ↑' : ' ↓') : ''), sort: () => set({ key: c[0], dir: st.key === c[0] ? -st.dir : 1 }) })),
+rows, empty: !rows.length, count: rows.length, total: kc(rows.reduce((a, r) => a + r.n, 0)),
+d: all.find(r => r.no === st.sel) || null,
+onKey: e => {
+const typing = e.target.tagName === 'INPUT';
+if (e.key === 'Escape') set({ q: '', sel: null, help: false });
+else if (e.key === 'Enter' && e.target.id === 'hledat' && st.q && found.length) pick(found[0].i);
+else if (e.altKey && /^Digit[1-9]$/.test(e.code)) { e.preventDefault(); go(AGENDY[e.code.slice(5) - 1][0]); }
+else if (typing) return;
+else if (e.key === '/') { e.preventDefault(); const i = document.getElementById('hledat'); if (i) i.focus(); }
+else if (e.key === '?') set({ help: !st.help });
+else if (e.key === 's') set({ tab: 'sum' });
+else if (e.key === 'p') set({ tab: 'items' });
+}
+};
+}
+}
+
+const app=new Component(), root=document.getElementById('root');
+const get=(s,p)=>p.trim().split('.').reduce((o,k)=>o==null?o:o[k],s);
+const fill=(t,s)=>t.replace(/\{\{(.*?)\}\}/g,(_,p)=>get(s,p)??'');
+function build(node,out,s){
+ for(const n of node.childNodes){
+  if(n.nodeType===3){out.append(fill(n.textContent,s));continue}
+  if(n.nodeType!==1)continue;
+  const tag=n.localName;
+  if(tag==='sc-for'){for(const x of get(s,n.getAttribute('list').slice(2,-2)))build(n,out,{...s,[n.getAttribute('as')]:x});continue}
+  if(tag==='sc-if'){if(get(s,n.getAttribute('value').slice(2,-2)))build(n,out,s);continue}
+  const el=document.importNode(n,false);
+  for(const a of [...el.attributes]){
+   if(a.name.startsWith('on')){
+    const fn=get(s,a.value.slice(2,-2));el.removeAttribute(a.name);
+    if(a.name==='onkeydown')document.onkeydown=fn;
+    else el.addEventListener(a.name==='onchange'?'input':a.name.slice(2),fn);
+   }else el.setAttribute(a.name,fill(a.value,s));
+  }
+  build(n,el,s);out.append(el);
+ }
+}
+function paint(){
+ const f=document.activeElement, all=()=>[...root.querySelectorAll('button,input')];
+ const i=all().indexOf(f), pos=f&&f.selectionStart;
+ const frag=document.createDocumentFragment();
+ build(document.getElementById('tpl').content,frag,app.renderVals());
+ root.replaceChildren(frag);
+ const n=i>=0&&(f.id?document.getElementById(f.id):all()[i]);
+ if(n){n.focus();if(n.setSelectionRange&&pos!=null)n.setSelectionRange(pos,pos)}
+}
+paint();
+</script>
+</body>
+</html>
